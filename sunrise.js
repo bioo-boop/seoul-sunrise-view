@@ -174,11 +174,12 @@ function scene(o, v, W, H) {
   }
   return cv;
 }
-function paint(ctx, sc, o, v, t, tmp) {
+/* veil: 예보 구름이 해를 가리는 정도(0~1). 구름 모양은 예보에 없으므로 그리지 않고 하늘 전체를 흐리게만 한다 */
+function paint(ctx, sc, o, v, t, tmp, veil = 0) {
   const W = sc.width, H = sc.height, [az, el] = sunAt(t, o.lat, o.lon), X = (az - v.a0) / (v.a1 - v.a0) * W, Y = (v.e1 - el) / (v.e1 - v.e0) * H, R = SD / (v.e1 - v.e0) * H, day = Math.min(1, Math.max(0, (el + 4) / 12)), top = v.e1 - v.e0 < 30 ? 14 : 25, yy = e => (v.e1 - e) / (v.e1 - v.e0) * H;
-  const g = ctx.createLinearGradient(0, yy(top), 0, yy(0)); g.addColorStop(0, rgb(mix([70, 84, 122], [138, 172, 208], day))); g.addColorStop(1, rgb(mix([214, 142, 104], [246, 214, 178], day))); ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
-  const gl = ctx.createRadialGradient(X, Y, 0, X, Y, R * 16); gl.addColorStop(0, 'rgba(255,226,160,.85)'); gl.addColorStop(.25, 'rgba(255,196,120,.35)'); gl.addColorStop(1, 'rgba(255,180,100,0)'); ctx.fillStyle = gl; ctx.fillRect(0, 0, W, H);
-  ctx.fillStyle = '#fffbe6'; ctx.beginPath(); ctx.arc(X, Y, R, 0, 7); ctx.fill();
+  const g = ctx.createLinearGradient(0, yy(top), 0, yy(0)); g.addColorStop(0, rgb(mix(mix([70, 84, 122], [138, 172, 208], day), mix([72, 76, 86], [168, 172, 177], day), veil))); g.addColorStop(1, rgb(mix(mix([214, 142, 104], [246, 214, 178], day), mix([112, 110, 114], [196, 196, 196], day), veil))); ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+  const gl = ctx.createRadialGradient(X, Y, 0, X, Y, R * 16); gl.addColorStop(0, 'rgba(255,226,160,.85)'); gl.addColorStop(.25, 'rgba(255,196,120,.35)'); gl.addColorStop(1, 'rgba(255,180,100,0)'); ctx.fillStyle = gl; ctx.globalAlpha = 1 - veil; ctx.fillRect(0, 0, W, H);
+  ctx.fillStyle = '#fffbe6'; ctx.beginPath(); ctx.arc(X, Y, R, 0, 7); ctx.fill(); ctx.globalAlpha = 1;
   tmp.width = W; tmp.height = H; const c = tmp.getContext('2d'); c.drawImage(sc, 0, 0); c.globalCompositeOperation = 'source-atop'; c.fillStyle = `rgba(34,34,52,${.58 - .45 * day})`; c.fillRect(0, 0, W, H); ctx.drawImage(tmp, 0, 0);
   return { az, el, X: X / W, Y: Y / H, R: R / W };
 }

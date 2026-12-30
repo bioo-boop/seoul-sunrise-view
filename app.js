@@ -67,7 +67,8 @@ async function refresh() {
   map.getSource('b').setData(fc(got.flatMap(t => t.f ||= t.b.filter(inSeoul).map(feature))));
 }
 function legend() {
-  const near = map && map.getZoom() >= ZB, i = c => `<i style="background:${c}"></i>`;
+  const near = !!map && map.getZoom() >= ZB, i = c => `<i style="background:${c}"></i>`;
+  $('mapbox').classList.toggle('near', near);
   $('legend').innerHTML = near ? `${i(COLOR.ok)}조망 가능 (08:02까지 보임)<br>${i(COLOR.part)}부분 가림 (09:00까지)<br>${i(COLOR.hard)}조망 어려움 (그 뒤)<br>${i(COLOR.none)}높이 정보 없음` : `${i('#d9650f')}08:02까지 해가 보이는 건물이 많은 곳<br>${i('#e9e6e1')}적은 곳<br>확대하면 건물이 나옵니다`; $('legend').innerHTML += '<br><small>계산한 값이며 현장 사진과 대조하지 않았습니다</small>';
 }
 function mark() {
@@ -199,6 +200,38 @@ let deb; $('q').oninput = e => { clearTimeout(deb); deb = setTimeout(() => show(
 $('search').onsubmit = async e => { e.preventDefault(); clearTimeout(deb); await show($('q').value); const x = hits.filter(x => x.exact); const one = x[0] || hits[0], q = $('q').value; if (x.length === 1 || (hits.length === 1 && (one.ref[3] !== 1 || one.ref[0] !== -1))) open(one); else if (hits.length === 1) { open(one); if (!norm(q).endsWith(norm(one.base)) && !/^\s*\d{5}\s*$/.test(q)) say(`찾는 곳이 자료에 없어 ${one.base} 쪽으로 이동했습니다. 지도에서 건물을 눌러 주세요.`) } else if (!x.length && hits.length && /가까운|이동$/.test(hits[0].sub)) near1(hits[0]); else $('hits').querySelector('button')?.focus() };   // 딱 맞는 주소가 하나면 바로 열기
 document.addEventListener('click', e => { if (!$('search').contains(e.target)) $('hits').hidden = true }); document.addEventListener('keydown', e => { if (e.key === 'Escape') $('hits').hidden = true });
 
+/* ---------- 날씨 반영 ----------
+   Open-Meteo 예보. 정해진 8곳의 예보만 받으므로 어느 건물을 보는지는 전송되지 않는다. 켜기 전에는 요청하지 않음 */
+const WP = [['은평', 37.61, 126.93], ['도심', 37.57, 126.98], ['강서', 37.55, 126.85], ['관악', 37.48, 126.94], ['강남', 37.5, 127.05], ['노원', 37.64, 127.06], ['별내', 37.66, 127.12], ['포곡', 37.28, 127.21]];
+const wx = { on: false, d: null, at: 0, marks: [], id: 0 };
+/* 시각 m의 예보. k는 해를 가리는 정도: 낮은·중간 구름은 그대로, 얇은 높은 구름은 0.4배로 어림 */
+function wxAt(m, lat, lon) {
+  if (!wx.on || !wx.d) return null; const n = WP.map((p, i) => [Math.hypot(p[1] - lat, (p[2] - lon) * .79), i]).sort((a, b) => a[0] - b[0])[0][1], h = wx.d[n], i = Math.floor(m / 60), f = m / 60 - i, v = k => h[k][i] * (1 - f) + h[k][i + 1] * f, c = h.weather_code[Math.round(m / 60)];
+  const cloud = v('cloud_cover'), fog = c === 45 || c === 48, k = fog ? 1 : Math.min(1, Math.max(v('cloud_cover_low'), v('cloud_cover_mid'), v('cloud_cover_high') * .4) / 100);
+  const snow = (c >= 71 && c <= 77) || c === 85 || c === 86; return { cloud, k, temp: v('temperature_2m'), sky: fog ? '안개' : snow ? '눈' : c >= 51 ? '비' : cloud < 25 ? '맑음' : cloud < 55 ? '구름 조금' : cloud < 85 ? '구름 많음' : '흐림' };
+}
+const wxSay = (w, m, hid) => `${rm(m)} 예보는 ${w.sky}(구름 ${Math.round(w.cloud)}%)입니다. ${hid ? '' : w.k >= .7 ? '건물에 가리지 않아도 해를 보기 어려울 수 있습니다.' : w.k >= .3 ? '해가 구름에 가릴 수 있습니다.' : '구름에 가릴 가능성은 작습니다.'}`;
+async function wxLoad() {
+  if (wx.d && Date.now() - wx.at < 18e5) return; const keys = ['cloud_cover', 'cloud_cover_low', 'cloud_cover_mid', 'cloud_cover_high', 'weather_code', 'temperature_2m'];
+  const r = await fetch('https://api.open-meteo.com/v1/forecast?' + new URLSearchParams({ latitude: WP.map(p => p[1]).join(), longitude: WP.map(p => p[2]).join(), hourly: keys.join(), start_date: '2027-01-01', end_date: '2027-01-01', timezone: 'Asia/Seoul' }), { signal: AbortSignal.timeout(10000), referrerPolicy: 'no-referrer' }); if (!r.ok) throw new Error('예보 ' + r.status);
+  const d = (await r.json()).map(x => x.hourly); if (d.length !== WP.length || d.some(h => keys.some(k => [7, 8, 9, 10].some(i => typeof h[k]?.[i] !== 'number')))) throw new Error('예보 값 없음'); wx.d = d; wx.at = Date.now();
+}
+function wxShow() {
+  $('wxOn').setAttribute('aria-checked', wx.on); wx.marks.forEach(m => m.remove()); wx.marks = []; const t = $('wxText'); t.hidden = !wx.on;
+  if (wx.on && wx.d) {
+    const L = WP.map(p => wxAt(480, p[1], p[2])), a = L[1], d = new Date(wx.at);
+    t.innerHTML = `1월 1일 아침 8시 서울 도심<br><b>${a.sky}</b> · 구름 ${Math.round(a.cloud)}% · ${Math.round(a.temp)}°C<small>예보라서 바뀔 수 있습니다. ${hm(d.getHours() * 60 + d.getMinutes())}에 받음 · <a href="https://open-meteo.com/">Open-Meteo</a></small>`;
+    if (map) wx.marks = L.map((w, i) => { const e = document.createElement('div'); e.className = 'wxm'; e.innerHTML = `<b>${w.sky}</b>${WP[i][0]} ${Math.round(w.cloud)}%`; return new maplibregl.Marker({ element: e }).setLngLat([WP[i][2], WP[i][1]]).addTo(map) });
+  }
+  if (cur) { fill(); draw(true) }
+}
+async function wxSet(on) {
+  const id = ++wx.id; wx.on = on; try { localStorage.wx = on ? 1 : 0 } catch { } if (!on) return wxShow();
+  say(''); $('wxOn').setAttribute('aria-checked', true); $('wxText').hidden = false; if (!wx.d) $('wxText').textContent = '예보를 받는 중입니다';
+  try { await wxLoad(); if (id === wx.id) wxShow() } catch (e) { console.warn(e); if (id !== wx.id) return; wx.on = false; wxShow(); say('날씨 예보를 받지 못해 날씨 반영을 껐습니다. 잠시 뒤 다시 켜 주세요.') }
+}
+if ($('wxOn')) $('wxOn').onclick = () => wxSet(!wx.on);
+
 /* ---------- 상세 ---------- */
 let cur = null, view = 0, T = 480, raf = 0, busy = 0; const tmp = document.createElement('canvas');
 /* 카메라: az, el은 화면 가운데 방향, h는 세로 시야각. free는 사용자가 끌어서 돌린 상태 */
@@ -269,14 +302,14 @@ $('floor').onchange = async e => {
 };
 const nm = o => o.w && o.w === cur?.b ? '이 건물' : o.w ? (title(o.w).length > 1 && title(o.w) !== '이름 없는 건물' ? title(o.w) : '이름 없는 건물') + (o.roof ? ' 옥탑' : '') : '산 능선';
 function fill() {
-  const o = cur, b = o.b, s = state(o.first), early = o.spans.filter(x => x[1] !== null), tm = m => m ? rm(m) : '09:30 이후', range = `${tm(o.early)}~${tm(o.late)}`, dl = (e, r) => $(e).innerHTML = r.map(([a, c]) => `<dt>${esc(a)}</dt><dd>${esc(c)}</dd>`).join('');
+  const wm = cur.first || 480, w = wxAt(wm, cur.lat, cur.lon), o = cur, b = o.b, s = state(o.first), early = o.spans.filter(x => x[1] !== null), tm = m => m ? rm(m) : '09:30 이후', range = `${tm(o.early)}~${tm(o.late)}`, dl = (e, r) => $(e).innerHTML = r.map(([a, c]) => `<dt>${esc(a)}</dt><dd>${esc(c)}</dd>`).join('');
   $('head').innerHTML = `<span class="tag ${s}">${LABEL[s]}</span>${o.first ? `${rm(o.first)}쯤부터 해가 보입니다` : '09:30까지 해가 제대로 보이지 않습니다'}`;
   const main = o.obs.filter(x => x.w).sort((p, q) => (q.b - q.a) - (p.b - p.a))[0], st = new Set([o.early, o.first, o.late].map(state));
-  $('lead').textContent = (main && o.first - o.mount > 1 || !o.first && main ? `앞 건물이 없다면 ${rm(o.mount)}에 산 위로 보입니다. ` : '주변 건물에 거의 가리지 않습니다. ') + (early.length ? `그 전 ${rm(early[0][0])}쯤 건물 사이로 잠깐 보일 수 있지만, 건물 위치가 몇 m만 달라도 바뀝니다. ` : '') + (st.size > 1 ? '높이 오차에 따라 판정이 달라질 수 있습니다. ' : '') + '구름은 반영하지 않았습니다.';
+  $('lead').textContent = (main && o.first - o.mount > 1 || !o.first && main ? `앞 건물이 없다면 ${rm(o.mount)}에 산 위로 보입니다. ` : '주변 건물에 거의 가리지 않습니다. ') + (early.length ? `그 전 ${rm(early[0][0])}쯤 건물 사이로 잠깐 보일 수 있지만, 건물 위치가 몇 m만 달라도 바뀝니다. ` : '') + (st.size > 1 ? '높이 오차에 따라 판정이 달라질 수 있습니다. ' : '') + (w ? wxSay(w, wm, !o.first) : '구름은 반영하지 않았습니다.');
   dl('times', [['지평선 일출', rm(o.rise)], ['산 능선 위', tm(o.mount)], [o.floor ? `${o.floor}층에서 처음` : '이 옥상에서 처음', tm(o.first)], ['오차 범위', range], ['일출 방위각', sunAt(o.rise, o.lat, o.lon)[0].toFixed(1) + '°']]);
   const seen = new Set(), L = o.obs.filter(x => x.b - x.a >= 1 && !seen.has(x.w) && seen.add(x.w)).slice(0, 6); dl('obs', L.length ? L.map(x => [nm(x), x.w ? `${Math.round(x.d)}m 앞, 높이 ${x.w.h.toFixed(0)}m${x.w.q ? '(추정)' : ''}` : `${rm(x.b)}까지`]) : [['없음', '']]);
   dl('info', [['건물 높이', `${b.h.toFixed(1)}m${b.q ? ' (추정)' : ''}`], ['층수', b.L ? b.L + '층' : '정보 없음'], ['관측 높이(해발)', `${o.ze.toFixed(0)}m`], ['높이 출처', [640347586, 640337475, 640337477, 640337451].includes(b.id) ? '서울시 S-Map에서 측정' : [9000000001, 825132115].includes(b.id) ? '공개 자료의 층수로 어림' : b.q ? '층수 × 3m + 1m' : b.src ? '정부 건물 데이터' : 'OpenStreetMap'], ['옥상 출입', '확인하지 않음']]);
-  $('trust').innerHTML = [o.floor ? `${o.floor}층의 해 뜨는 쪽 외벽 바로 앞에서 눈높이 1.6m로 본 결과입니다. 층 높이는 건물 높이를 ${floors(b).known ? '층수로 나눈' : '3m 안팎으로 나눈'} 추정값이고, 창이 다른 쪽을 보면 결과가 다릅니다. 현장 사진과 대조하지 않았습니다.` : '옥상 가운데에서 눈높이 1.6m로 본 결과이며, 현장 사진과 대조하지 않았습니다.', '오차 범위는 앞 건물이 3m 낮거나 7m 높을 때입니다. 자료에 없는 옥탑과 난간벽을 고려한 값입니다.', '건물은 직육면체로 단순하게 만들었고 나무와 이 건물의 옥상 바닥은 그리지 않았습니다. 하늘과 빛의 색은 꾸민 것입니다.', '최근 지은 건물이 빠졌거나 철거된 건물이 남아 있을 수 있습니다.'].map(x => `<li>${x}</li>`).join('');
+  $('trust').innerHTML = [o.floor ? `${o.floor}층의 해 뜨는 쪽 외벽 바로 앞에서 눈높이 1.6m로 본 결과입니다. 층 높이는 건물 높이를 ${floors(b).known ? '층수로 나눈' : '3m 안팎으로 나눈'} 추정값이고, 창이 다른 쪽을 보면 결과가 다릅니다. 현장 사진과 대조하지 않았습니다.` : '옥상 가운데에서 눈높이 1.6m로 본 결과이며, 현장 사진과 대조하지 않았습니다.', '오차 범위는 앞 건물이 3m 낮거나 7m 높을 때입니다. 자료에 없는 옥탑과 난간벽을 고려한 값입니다.', '건물은 직육면체로 단순하게 만들었고 나무와 이 건물의 옥상 바닥은 그리지 않았습니다. 하늘과 빛의 색은 꾸민 것입니다.', '최근 지은 건물이 빠졌거나 철거된 건물이 남아 있을 수 있습니다.', ...(w ? ['날씨는 가까운 지점 머리 위 하늘의 예보(Open-Meteo)입니다. 구름 모양은 알 수 없어 하늘 전체를 흐리게만 했고, 처음 보이는 시각과 조망 판정에는 넣지 않았습니다.'] : [])].map(x => `<li>${x}</li>`).join('');
   $('bar').innerHTML = o.spans.map(([a, c]) => `<i style="left:${(a - T0) / 110 * 100}%;width:${((c ?? END) - a) / 110 * 100}%"></i>`).join('');
 }
 function setView(i) { view = i; Object.assign(cam, i ? { az: 90, el: 0, h: 50 } : { az: 125.2, el: 6, h: 16 }, { free: false }); pressed(); if (cur) draw(true) }
@@ -289,10 +322,11 @@ function marks(v) {
 }
 function draw(all) {
   const o = cur; if (!o || !$('pano').clientWidth) return; const F = frame(), { W, H, v } = F, c = $('c'), s = compose(F, all); marks(v);
-  if (c.width !== W || c.height !== H) { c.width = W; c.height = H } const p = paint(c.getContext('2d'), s, o, v, T, tmp), i = Math.min(NT - 1, Math.round((T - T0) / TS)), f = o.F[i], r = $('ring'), hid = f < .01 && p.el + SD > 0;
+  if (c.width !== W || c.height !== H) { c.width = W; c.height = H } const w = wxAt(T, o.lat, o.lon), p = paint(c.getContext('2d'), s, o, v, T, tmp, w ? w.k : 0), i = Math.min(NT - 1, Math.round((T - T0) / TS)), f = o.F[i], r = $('ring'), hid = f < .01 && p.el + SD > 0;
   r.style.display = hid && p.Y > 0 && p.Y < 1 && p.X > 0 && p.X < 1 ? 'block' : 'none'; r.style.left = p.X * 100 + '%'; r.style.top = p.Y * 100 + '%'; r.style.width = Math.max(1.6, p.R * 200) + '%'; r.style.aspectRatio = 1;
   $('clock').textContent = hm(T); $('t').value = T; $('t').setAttribute('aria-valuetext', hm(T)); const b = o.obs.findLast(x => T >= x.a - .3 && T <= x.b + .3);
   $('now').textContent = p.el + SD < 0 ? '해가 아직 지평선 아래에 있습니다.' : f > .99 ? '해가 온전히 보입니다.' : f >= .01 ? `해의 약 ${Math.max(1, Math.round(f * 10)) * 10}%가 보입니다.` : `해가 ${b ? nm(b) : '앞 건물'}에 가려 보이지 않습니다.`;
+  if (w && f >= .01 && w.k >= .3) $('now').textContent = `앞 건물과 산에는 ${f > .99 ? '가리지 않지만' : '일부만 가리지만'} 예보상 구름이 ${Math.round(w.cloud)}%라 해가 ${w.k >= .7 ? '보이지 않을' : '구름에 가릴'} 수 있습니다.`;
 }
 /* 끌어서 둘러보기 */
 let grab = null; const pano = $('pano');
@@ -311,5 +345,5 @@ let rs; addEventListener('resize', () => { map?.resize(); clearTimeout(rs); rs =
 async function fromHash() { const m = location.hash.match(/^#(\d+)_(\d+)_(-?\d+)$/); if (!m || picked?.key === location.hash.slice(1)) return; const t = await tile(m[1], m[2]), b = t?.b.find(b => b.id == m[3]); if (b) choose(b, true) }
 addEventListener('hashchange', fromHash);
 const S = META.stat;
-$('foot').innerHTML = `서울, 남양주시 별내동, 용인시 포곡읍 건물 ${S.n.toLocaleString()}동 중 높이나 층수를 아는 ${S.calc.toLocaleString()}동을 계산했습니다. 건물·주소 © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>(ODbL), 국토교통부 GIS건물통합정보(서울 2026-12-09, 경기 2026-11-09, 공공누리 제1유형), 행정안전부 도로명주소 건물DB(2026-11). 포곡읍 경계: 통계청 SGIS, vuski/admdongkor(CC BY 4.0). 일부 동의 높이와 지면 보정: 서울특별시 S-Map에서 측정. 지형: Copernicus GLO-30, © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018, provided under COPERNICUS by the European Union and ESA. 배경 지도: <a href="https://openfreemap.org">OpenFreeMap</a>. 계산일 ${META.made}.`;
-legend(); initMap().then(fromHash);
+$('foot').innerHTML = `서울, 남양주시 별내동, 용인시 포곡읍 건물 ${S.n.toLocaleString()}동 중 높이나 층수를 아는 ${S.calc.toLocaleString()}동을 계산했습니다. 건물·주소 © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>(ODbL), 국토교통부 GIS건물통합정보(서울 2026-12-09, 경기 2026-11-09, 공공누리 제1유형), 행정안전부 도로명주소 건물DB(2026-11). 포곡읍 경계: 통계청 SGIS, vuski/admdongkor(CC BY 4.0). 일부 동의 높이와 지면 보정: 서울특별시 S-Map에서 측정. 지형: Copernicus GLO-30, © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018, provided under COPERNICUS by the European Union and ESA. 날씨 예보: <a href="https://open-meteo.com/">Open-Meteo</a>(CC BY 4.0). 배경 지도: <a href="https://openfreemap.org">OpenFreeMap</a>. 계산일 ${META.made}.`;
+legend(); initMap().then(() => { let on; try { on = localStorage.wx === '1' } catch { } if (on && $('wxOn')) wxSet(true); fromHash() });
