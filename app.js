@@ -6,7 +6,7 @@ const OK = 482, PART = 540, END = 570;      // 08:02(일출 15분 뒤), 09:00, 0
 const state = f => f && f <= OK ? 'ok' : f && f <= PART ? 'part' : 'hard';
 const LABEL = { ok: '조망 가능', part: '부분 가림', hard: '조망 어려움' }, COLOR = { ok: '#f0a02a', part: '#d9b98c', hard: '#8d8a87', none: '#dcdad6' };
 const title = b => b.name && !/^(\d+|[가-힣A-Za-z])$/.test(b.name) ? b.name : [b.gu.split(' ').at(-1), b.jb].filter(Boolean).join(' ') + (b.name ? ` ${b.name}동` : '') || b.road || '이름 없는 건물';
-const city = g => (g || '').startsWith('남양주') ? '경기 ' : '서울 ';       // 서울 밖은 남양주시 별내동만 있음
+const city = g => /^(남양주|용인)/.test(g || '') ? '경기 ' : '서울 ';       // 서울 밖은 남양주시 별내동과 용인시 포곡읍만 있음
 const address = b => [city(b.gu).trim(), b.gu, b.jb].filter(Boolean).join(' ') + (b.jb ? '' : ' (지번 정보 없음)') + (b.road ? ` · ${b.road}` : '');
 let msgT; function say(s) { $('msg').textContent = s; $('msg').hidden = !s; clearTimeout(msgT); if (s) msgT = setTimeout(() => $('msg').hidden = true, 5000) }
 
@@ -23,7 +23,7 @@ async function initMap() {
     for (const l of style.layers) if (l.layout?.['text-field']) l.layout['text-field'] = ['coalesce', ['get', 'name:ko'], ['get', 'name']];
     style.layers = style.layers.filter(l => !/building/.test(l.id));
   } catch { say('배경 지도를 불러오지 못했습니다. 건물 선택과 계산은 그대로 됩니다.') }
-  map = new maplibregl.Map({ container: 'map', style, center: [126.985, 37.555], zoom: 10.6, minZoom: 9.5, maxZoom: 18.5, maxBounds: [[126.4, 37.25], [127.6, 37.85]], dragRotate: false, pitchWithRotate: false, attributionControl: { compact: true } });
+  map = new maplibregl.Map({ container: 'map', style, center: [126.985, 37.555], zoom: 10.6, minZoom: 9.5, maxZoom: 18.5, maxBounds: [[126.4, 37.1], [127.7, 37.85]], dragRotate: false, pitchWithRotate: false, attributionControl: { compact: true } });
   map.touchZoomRotate.disableRotation(); map.touchPitch.disable(); map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-right');
   map.once('style.load', () => {
     const G = META.grid, s = META.gridSize;
@@ -106,12 +106,12 @@ function parse(q0, o) {
   const par = []; q = q.replace(/\(([^)]*)\)?/g, (_, x) => { par.push(x); return ' ' }); if (!q.trim()) q = par.shift() || '';
   q = q.replace(/^\s*(?:우\s*)?(\d{5})(?=\s|$)|(?:^|\s)(\d{5})\s*$/, (_, a, b) => { zip = a || b; return ' ' }); if (!zip) for (const x of par) if (/^\s*\d{5}\s*$/.test(x)) zip = x.trim();
   q = q.replace(/대한민국|서울특별시|서울\s*시(?=\s|[가-힣]+구)|^\s*서울(?=\s|[가-힣]+구(?:\s|$))/g, ' ').replace(/,?\s*(?:Republic of Korea|South Korea|Korea|Seoul)\b/gi, ' ');
-  q = q.replace(/(^|\s)경기도?(?=\s|남양주)/g, ' ').replace(/(^|\s)남양주(?=\s|별내)/, '$1남양주시 ');
+  q = q.replace(/(^|\s)경기도?(?=\s|남양주|용인)/g, ' ').replace(/(^|\s)용인시?\s*처인구?(?=\s|포곡|$)|(^|\s)처인구(?=\s|포곡|$)|(^|\s)용인(?=\s|$)/, ' 용인시 ').replace(/(^|\s)포곡(?=\s|$)/, '$1포곡읍').replace(/포곡읍\s*(?=[가-힣]+리(?:\s|\d|$))/, '').replace(/(^|\s)남양주(?=\s|별내)/, '$1남양주시 ');
   for (const g in o.gu) { const m = q.match(new RegExp('(^|\\s)' + g + '(?!청|민|역|보건|의회)')); if (m) { gu = o.gu[g]; q = q.slice(0, m.index) + ' ' + q.slice(m.index + m[0].length); break } }
   q = q.replace(/(\d+)\s*번지\s*(\d+)\s*호/, '$1-$2').replace(/(\d+)\s*의\s*(\d+)/, '$1-$2').replace(/(\d)\s*번지/g, '$1 ').replace(/,/g, ' ');
   q = q.replace(/(?:^|(?<=[\s\d동]))(?:지하\s*|b)?\d+\s*층/gi, ' ').replace(/(?:^|(?<=[\s동층]))(?:제|b)?\d+(?:-\d+)?\s*호(?!선)/gi, ' ');
   const rest = () => q.replace(/\s+/g, ' ').trim();
-  const road = named(q, k => o.road.has(k) && k, /(?:로|길|ro|gil)$/i), jib = named(q, k => { k = k.replaceAll('제', ''); return o.dong.has(k) ? k : [...o.dong.keys()].find(d => d.replaceAll('제', '') === k) }, /(?:동|가|로)$/);
+  const road = named(q, k => o.road.has(k) && k, /(?:로|길|ro|gil)$/i), jib = named(q, k => { k = k.replaceAll('제', ''); return o.dong.has(k) ? k : [...o.dong.keys()].find(d => d.replaceAll('제', '') === k) }, /(?:동|가|로|읍|리)$/);
   let tail = q; const hit = road?.no ? road : jib?.no ? jib : null; if (hit) tail = q.slice(hit.to);
   let en = null; if (!hit) { const m = q.match(/(\d+(?:-\d+)?)\s*,?\s+([a-z][a-z0-9\s'-]*?(?:ro|gil)(?:\s*\d+(?:beon)?(?:ga|na|da)?-gil)?)\b/i); if (m && o.road.has(norm(m[2]))) { en = { k: norm(m[2]), no: m[1], pre: '' }; tail = q.slice(m.index + m[0].length) } }
   const m = tail.match(/(?:^|[\s\d])제?(\d{1,4}|[a-z]|[가나다라마바사아자차카타파하])\s*동(?![가-힣])/i) || tail.match(/^\s+(\d{2,4})\s*-\s*\d{3,4}\s*$/); if (m) unit = m[1].toLowerCase();
@@ -184,12 +184,12 @@ async function open(x) {
 async function show(q) {
   hitsFor = q; if (q.trim().length < 2) return void ($('hits').hidden = true); const r = await find(q); if (hitsFor !== q) return; hits = r; const h = $('hits'); h.classList.remove('group'); h.hidden = false; h.replaceChildren();
   for (const x of r) { const b = document.createElement('button'); b.type = 'button'; b.innerHTML = `${esc(x.label)}<small>${esc(x.sub)}</small>`; b.onclick = () => open(x); h.append(b) }
-  if (!r.length) { const p = document.createElement('p'); p.textContent = '서울과 남양주 별내동의 주소와 건물명 자료에서 찾지 못했습니다. 도로 이름이나 동 이름만 넣어 그 동네로 간 뒤 지도에서 건물을 눌러도 됩니다.'; h.append(p); const b = document.createElement('button'); b.type = 'button'; b.innerHTML = `“${esc(q)}” 인터넷에서 찾기<small>누르면 입력한 내용이 OpenStreetMap 서버로 전송됩니다</small>`; b.onclick = () => online(q); h.append(b) }
+  if (!r.length) { const p = document.createElement('p'); p.textContent = '서울, 남양주 별내동, 용인 포곡읍의 주소와 건물명 자료에서 찾지 못했습니다. 도로 이름이나 동 이름만 넣어 그 동네로 간 뒤 지도에서 건물을 눌러도 됩니다.'; h.append(p); const b = document.createElement('button'); b.type = 'button'; b.innerHTML = `“${esc(q)}” 인터넷에서 찾기<small>누르면 입력한 내용이 OpenStreetMap 서버로 전송됩니다</small>`; b.onclick = () => online(q); h.append(b) }
 }
 async function online(q) {
   $('hits').hidden = true; say('주소를 찾는 중입니다.');
   try {
-    const r = await (await fetch('https://nominatim.openstreetmap.org/search?' + new URLSearchParams({ q, format: 'jsonv2', limit: 1, countrycodes: 'kr', viewbox: '126.76,37.71,127.19,37.41', bounded: 1 }))).json(); if (!r.length) return say('인터넷에서도 찾지 못했습니다. 지도를 확대해 건물을 직접 눌러 주세요.');
+    const r = await (await fetch('https://nominatim.openstreetmap.org/search?' + new URLSearchParams({ q, format: 'jsonv2', limit: 1, countrycodes: 'kr', viewbox: '126.76,37.71,127.29,37.25', bounded: 1 }))).json(); if (!r.length) return say('인터넷에서도 찾지 못했습니다. 지도를 확대해 건물을 직접 눌러 주세요.');
     const [x, y] = fwd(+r[0].lat, +r[0].lon), i = Math.floor((x - META.tx) / META.ts), j = Math.floor((y - META.ty) / META.ts), t = []; for (let a = -1; a < 2; a++) for (let c = -1; c < 2; c++) { const k = await tile(i + a, j + c); if (k) t.push(...k.b.filter(inSeoul)) }
     const away = b => Math.min(...b.B.map(k => { const c = Math.cos(k.t), s = Math.sin(k.t), u = (x - k.x) * c + (y - k.y) * s, v = -(x - k.x) * s + (y - k.y) * c; return Math.hypot(Math.max(0, Math.abs(u) - k.u), Math.max(0, Math.abs(v) - k.v)) })), b = t.map(b => [away(b), b]).sort((p, q) => p[0] - q[0])[0];
     if (b && b[0] < 30) { choose(b[1], true); say(b[0] > 0 ? '주소에서 가장 가까운 건물입니다. 지도에서 맞는지 확인해 주세요.' : '') } else { closeDetail(); map?.flyTo({ center: [+r[0].lon, +r[0].lat], zoom: 16.5 }); say('이 근처입니다. 지도에서 건물을 눌러 주세요.') }
@@ -311,5 +311,5 @@ let rs; addEventListener('resize', () => { map?.resize(); clearTimeout(rs); rs =
 async function fromHash() { const m = location.hash.match(/^#(\d+)_(\d+)_(-?\d+)$/); if (!m || picked?.key === location.hash.slice(1)) return; const t = await tile(m[1], m[2]), b = t?.b.find(b => b.id == m[3]); if (b) choose(b, true) }
 addEventListener('hashchange', fromHash);
 const S = META.stat;
-$('foot').innerHTML = `서울과 남양주시 별내동 건물 ${S.n.toLocaleString()}동 중 높이나 층수를 아는 ${S.calc.toLocaleString()}동을 계산했습니다. 건물·주소 © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>(ODbL), 국토교통부 GIS건물통합정보(2026-12-09, 공공누리 제1유형), 행정안전부 도로명주소 건물DB(2026-11). 별내동은 국토교통부 자료 없이 OpenStreetMap 건물만 썼습니다. 일부 동의 높이와 지면 보정: 서울특별시 S-Map에서 측정. 지형: Copernicus GLO-30, © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018, provided under COPERNICUS by the European Union and ESA. 배경 지도: <a href="https://openfreemap.org">OpenFreeMap</a>. 계산일 ${META.made}.`;
+$('foot').innerHTML = `서울, 남양주시 별내동, 용인시 포곡읍 건물 ${S.n.toLocaleString()}동 중 높이나 층수를 아는 ${S.calc.toLocaleString()}동을 계산했습니다. 건물·주소 © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>(ODbL), 국토교통부 GIS건물통합정보(2026-12-09, 공공누리 제1유형), 행정안전부 도로명주소 건물DB(2026-11). 별내동과 포곡읍은 국토교통부 자료 없이 OpenStreetMap 건물만 썼습니다. 포곡읍 경계: 통계청 SGIS, vuski/admdongkor(CC BY 4.0). 일부 동의 높이와 지면 보정: 서울특별시 S-Map에서 측정. 지형: Copernicus GLO-30, © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018, provided under COPERNICUS by the European Union and ESA. 배경 지도: <a href="https://openfreemap.org">OpenFreeMap</a>. 계산일 ${META.made}.`;
 legend(); initMap().then(fromHash);
