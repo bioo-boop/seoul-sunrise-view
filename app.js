@@ -6,7 +6,8 @@ const OK = 482, PART = 540, END = 570;      // 08:02(일출 15분 뒤), 09:00, 0
 const state = f => f && f <= OK ? 'ok' : f && f <= PART ? 'part' : 'hard';
 const LABEL = { ok: '조망 가능', part: '부분 가림', hard: '조망 어려움' }, COLOR = { ok: '#f0a02a', part: '#d9b98c', hard: '#8d8a87', none: '#dcdad6' };
 const title = b => b.name && !/^(\d+|[가-힣A-Za-z])$/.test(b.name) ? b.name : [b.gu.split(' ').at(-1), b.jb].filter(Boolean).join(' ') + (b.name ? ` ${b.name}동` : '') || b.road || '이름 없는 건물';
-const address = b => ['서울', b.gu, b.jb].filter(Boolean).join(' ') + (b.jb ? '' : ' (지번 정보 없음)') + (b.road ? ` · ${b.road}` : '');
+const city = g => (g || '').startsWith('남양주') ? '경기 ' : '서울 ';       // 서울 밖은 남양주시 별내동만 있음
+const address = b => [city(b.gu).trim(), b.gu, b.jb].filter(Boolean).join(' ') + (b.jb ? '' : ' (지번 정보 없음)') + (b.road ? ` · ${b.road}` : '');
 let msgT; function say(s) { $('msg').textContent = s; $('msg').hidden = !s; clearTimeout(msgT); if (s) msgT = setTimeout(() => $('msg').hidden = true, 5000) }
 
 /* ---------- 지도 ---------- */
@@ -105,6 +106,7 @@ function parse(q0, o) {
   const par = []; q = q.replace(/\(([^)]*)\)?/g, (_, x) => { par.push(x); return ' ' }); if (!q.trim()) q = par.shift() || '';
   q = q.replace(/^\s*(?:우\s*)?(\d{5})(?=\s|$)|(?:^|\s)(\d{5})\s*$/, (_, a, b) => { zip = a || b; return ' ' }); if (!zip) for (const x of par) if (/^\s*\d{5}\s*$/.test(x)) zip = x.trim();
   q = q.replace(/대한민국|서울특별시|서울\s*시(?=\s|[가-힣]+구)|^\s*서울(?=\s|[가-힣]+구(?:\s|$))/g, ' ').replace(/,?\s*(?:Republic of Korea|South Korea|Korea|Seoul)\b/gi, ' ');
+  q = q.replace(/(^|\s)경기도?(?=\s|남양주)/g, ' ').replace(/(^|\s)남양주(?=\s|별내)/, '$1남양주시 ');
   for (const g in o.gu) { const m = q.match(new RegExp('(^|\\s)' + g + '(?!청|민|역|보건|의회)')); if (m) { gu = o.gu[g]; q = q.slice(0, m.index) + ' ' + q.slice(m.index + m[0].length); break } }
   q = q.replace(/(\d+)\s*번지\s*(\d+)\s*호/, '$1-$2').replace(/(\d+)\s*의\s*(\d+)/, '$1-$2').replace(/(\d)\s*번지/g, '$1 ').replace(/,/g, ' ');
   q = q.replace(/(?:^|(?<=[\s\d동]))(?:지하\s*|b)?\d+\s*층/gi, ' ').replace(/(?:^|(?<=[\s동층]))(?:제|b)?\d+(?:-\d+)?\s*호(?!선)/gi, ' ');
@@ -125,9 +127,9 @@ async function find(q0, anyGu) {
   if (p.road) {
     const H = await load('a_' + shard(norm(o.road.get(p.road.k)[0][0]))), near = [];
     for (const r of o.road.get(p.road.k)) {
-      if (!okGu(r[1])) continue; const gn = o.a.gun[r[1]], e = H[norm(r[0])]?.[gn]; if (!e) continue; const info = n => { const x = e[2][n]; return ['서울 ' + gn, x && `${META.gu[x[0]].split(' ').at(-1)} ${x[1]}`, x?.[2]].filter(Boolean).join(' · ') };
+      if (!okGu(r[1])) continue; const gn = o.a.gun[r[1]], e = H[norm(r[0])]?.[gn]; if (!e) continue; const info = n => { const x = e[2][n]; return [city(gn) + gn, x && `${META.gu[x[0]].split(' ').at(-1)} ${x[1]}`, x?.[2]].filter(Boolean).join(' · ') };
       const no = p.road.no, k = (p.road.pre === '지하' ? '지하' : '') + no;
-      if (!no) { add(r[0], `서울 ${gn} · 이 길로 이동`, [-1, r[2], r[3], 1]); continue }
+      if (!no) { add(r[0], `${city(gn)}${gn} · 이 길로 이동`, [-1, r[2], r[3], 1]); continue }
       if (e[1][k]) add(`${r[0]} ${k}`, info(k), e[1][k], true); else if (e[1]['지하' + no]) add(`${r[0]} 지하${no}`, info('지하' + no), e[1]['지하' + no], true);
       const L = Object.keys(e[1]).filter(n => n !== k), sub = L.filter(n => n.startsWith(k + '-')).sort((a, b) => val(a) - val(b)).slice(0, 5);
       near.push(...sub.map(n => [r[0], n, info(n), e[1][n], 0])); if (!e[1][k] && !sub.length) near.push(...L.filter(n => n[0] !== '지').sort((a, b) => Math.abs(val(a) - val(no)) - Math.abs(val(b) - val(no))).slice(0, 3).map(n => [r[0], n, `${no}번은 자료에 없음 · 가까운 주소 · ${info(n)}`, e[1][n], Math.abs(val(n) - val(no))]));
@@ -137,25 +139,25 @@ async function find(q0, anyGu) {
   if (p.jib) {
     const gs = o.dong.get(p.jib.k).filter(g => okGu(dgu(g)));
     for (const g of gs) {
-      const dn = META.gu[g].split(' ').at(-1); if (!p.jib.no) { if (!p.road && o.a.d[g]) add(dn, `서울 ${META.gu[g].split(' ')[0]} · 이 동네로 이동`, [-1, ...o.a.d[g], 1]); continue }
-      const J = await load('j_' + g).catch(() => null), k = (p.jib.pre === '산' ? '산' : '') + p.jib.no; if (!J) continue; if (J[k]) { add(`${dn} ${k}`, '서울 ' + META.gu[g], J[k], true); continue } if (gs.length > 1 && out.some(x => x.exact)) continue;
-      const L = Object.keys(J).filter(n => n.startsWith(k + '-')).sort((a, b) => val(a) - val(b)).slice(0, 5); for (const n of L.length ? L : Object.keys(J).filter(n => n[0] !== '산' && n.split('-')[0] === k.split('-')[0]).sort((a, b) => Math.abs(val(a) - val(k)) - Math.abs(val(b) - val(k))).slice(0, 3)) add(`${dn} ${n}`, `${k}번지는 자료에 없음 · 가까운 지번 · 서울 ${META.gu[g]}`, J[n]);
+      const dn = META.gu[g].split(' ').at(-1); if (!p.jib.no) { if (!p.road && o.a.d[g]) add(dn, `${city(META.gu[g])}${META.gu[g].split(' ')[0]} · 이 동네로 이동`, [-1, ...o.a.d[g], 1]); continue }
+      const J = await load('j_' + g).catch(() => null), k = (p.jib.pre === '산' ? '산' : '') + p.jib.no; if (!J) continue; if (J[k]) { add(`${dn} ${k}`, city(META.gu[g]) + META.gu[g], J[k], true); continue } if (gs.length > 1 && out.some(x => x.exact)) continue;
+      const L = Object.keys(J).filter(n => n.startsWith(k + '-')).sort((a, b) => val(a) - val(b)).slice(0, 5); for (const n of L.length ? L : Object.keys(J).filter(n => n[0] !== '산' && n.split('-')[0] === k.split('-')[0]).sort((a, b) => Math.abs(val(a) - val(k)) - Math.abs(val(b) - val(k))).slice(0, 3)) add(`${dn} ${n}`, `${k}번지는 자료에 없음 · 가까운 지번 · ${city(META.gu[g])}${META.gu[g]}`, J[n]);
     }
   }
-  if (p.jib?.no && !out.length) for (const g of o.dong.get(p.jib.k)) if (okGu(dgu(g)) && o.a.d[g]) add(META.gu[g].split(' ').at(-1), `서울 ${META.gu[g].split(' ')[0]} · 이 동네로 이동`, [-1, ...o.a.d[g], 1]);
+  if (p.jib?.no && !out.length) for (const g of o.dong.get(p.jib.k)) if (okGu(dgu(g)) && o.a.d[g]) add(META.gu[g].split(' ').at(-1), `${city(META.gu[g])}${META.gu[g].split(' ')[0]} · 이 동네로 이동`, [-1, ...o.a.d[g], 1]);
   if (!p.addr) {
     const w = p.q.split(' ').map(norm).filter(Boolean), s = norm(p.q), inn = r => w.length && w.every(x => r.s.includes(x));
     const L = o.n.filter(r => inn(r) && okGu(dgu(r[1]))).sort((a, b) => (b.s.startsWith(s) - a.s.startsWith(s)) || a[0].length - b[0].length || a[0].localeCompare(b[0], 'ko', { numeric: true })), u = p.unit && norm(p.q.replace(/\s*제?[0-9a-z가-하]+\s*동\s*$/i, ''));
     const B = o.a.b.filter(r => okGu(r[1]) && (inn(r) || (u?.length > 1 && r.s.includes(u)))).sort((a, b) => a[0].length - b[0].length).slice(0, 8);
-    for (const r of L.slice(0, B.length ? 22 : 30)) add(r[0], (META.gu[r[1]] ? '서울 ' + META.gu[r[1]] : '') + (r[5] > 1 ? ` · 같은 이름 ${r[5]}동 중 하나` : ''), [META.tiles.findIndex(t => t[0] === r[2] && t[1] === r[3]), r[4]]);
-    for (const r of B) { const e = (await load('a_' + shard(norm(r[2]))))[norm(r[2])]?.[o.a.gun[r[1]]], ref = e?.[1][r[3]]; if (ref) add(r[0], `서울 ${o.a.gun[r[1]]} ${r[2]} ${r[3]}`, ref) }
-    if (!p.road && s.length > 1) for (const r of o.a.r.filter(r => okGu(r[1]) && norm(r[0]).startsWith(s)).slice(0, 5)) add(r[0], `서울 ${o.a.gun[r[1]]} · 이 길로 이동`, [-1, r[2], r[3], 1]);
+    for (const r of L.slice(0, B.length ? 22 : 30)) add(r[0], (META.gu[r[1]] ? city(META.gu[r[1]]) + META.gu[r[1]] : '') + (r[5] > 1 ? ` · 같은 이름 ${r[5]}동 중 하나` : ''), [META.tiles.findIndex(t => t[0] === r[2] && t[1] === r[3]), r[4]]);
+    for (const r of B) { const e = (await load('a_' + shard(norm(r[2]))))[norm(r[2])]?.[o.a.gun[r[1]]], ref = e?.[1][r[3]]; if (ref) add(r[0], `${city(o.a.gun[r[1]])}${o.a.gun[r[1]]} ${r[2]} ${r[3]}`, ref) }
+    if (!p.road && s.length > 1) for (const r of o.a.r.filter(r => okGu(r[1]) && norm(r[0]).startsWith(s)).slice(0, 5)) add(r[0], `${city(o.a.gun[r[1]])}${o.a.gun[r[1]]} · 이 길로 이동`, [-1, r[2], r[3], 1]);
     if (!s) toGu();
   }
   if (p.zip && o.a.z[p.zip] && !out.some(x => x.exact)) add(`우편번호 ${p.zip}`, '이 구역으로 이동', [-1, ...o.a.z[p.zip], 1]);
   if (!out.length && !anyGu && p.gu >= 0) { const r = await find(q0, true); if (r.length) return r; toGu() }      // 구를 잘못 적었으면 다른 구에서, 그래도 없으면 그 구로
   return out;
-  function toGu() { const g0 = p.gu; if (g0 < 0) return; const c = Object.keys(o.a.d).filter(g => dgu(g) === g0).map(g => o.a.d[g]), m = i => c.reduce((a, x) => a + x[i], 0) / c.length; if (c.length) add(o.a.gun[g0], '이 구로 이동', [-1, m(0), m(1), 1]) }
+  function toGu() { const g0 = p.gu; if (g0 < 0) return; const c = Object.keys(o.a.d).filter(g => dgu(g) === g0).map(g => o.a.d[g]), m = i => c.reduce((a, x) => a + x[i], 0) / c.length; if (c.length) add(o.a.gun[g0], '이 지역으로 이동', [-1, m(0), m(1), 1]) }
 }
 /* 똑같은 주소가 없을 때: 가장 가까운 결과의 위치로 지도만 옮기고 목록은 남겨 둠 */
 async function near1(x) {
@@ -182,7 +184,7 @@ async function open(x) {
 async function show(q) {
   hitsFor = q; if (q.trim().length < 2) return void ($('hits').hidden = true); const r = await find(q); if (hitsFor !== q) return; hits = r; const h = $('hits'); h.classList.remove('group'); h.hidden = false; h.replaceChildren();
   for (const x of r) { const b = document.createElement('button'); b.type = 'button'; b.innerHTML = `${esc(x.label)}<small>${esc(x.sub)}</small>`; b.onclick = () => open(x); h.append(b) }
-  if (!r.length) { const p = document.createElement('p'); p.textContent = '서울 주소와 건물명 자료에서 찾지 못했습니다. 도로 이름이나 동 이름만 넣어 그 동네로 간 뒤 지도에서 건물을 눌러도 됩니다.'; h.append(p); const b = document.createElement('button'); b.type = 'button'; b.innerHTML = `“${esc(q)}” 인터넷에서 찾기<small>누르면 입력한 내용이 OpenStreetMap 서버로 전송됩니다</small>`; b.onclick = () => online(q); h.append(b) }
+  if (!r.length) { const p = document.createElement('p'); p.textContent = '서울과 남양주 별내동의 주소와 건물명 자료에서 찾지 못했습니다. 도로 이름이나 동 이름만 넣어 그 동네로 간 뒤 지도에서 건물을 눌러도 됩니다.'; h.append(p); const b = document.createElement('button'); b.type = 'button'; b.innerHTML = `“${esc(q)}” 인터넷에서 찾기<small>누르면 입력한 내용이 OpenStreetMap 서버로 전송됩니다</small>`; b.onclick = () => online(q); h.append(b) }
 }
 async function online(q) {
   $('hits').hidden = true; say('주소를 찾는 중입니다.');
@@ -309,5 +311,5 @@ let rs; addEventListener('resize', () => { map?.resize(); clearTimeout(rs); rs =
 async function fromHash() { const m = location.hash.match(/^#(\d+)_(\d+)_(-?\d+)$/); if (!m || picked?.key === location.hash.slice(1)) return; const t = await tile(m[1], m[2]), b = t?.b.find(b => b.id == m[3]); if (b) choose(b, true) }
 addEventListener('hashchange', fromHash);
 const S = META.stat;
-$('foot').innerHTML = `서울 건물 ${S.n.toLocaleString()}동 중 높이나 층수를 아는 ${S.calc.toLocaleString()}동을 계산했습니다. 건물·주소 © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>(ODbL), 국토교통부 GIS건물통합정보(2026-12-09, 공공누리 제1유형), 행정안전부 도로명주소 건물DB(2026-11). 일부 동의 높이와 지면 보정: 서울특별시 S-Map에서 측정. 지형: Copernicus GLO-30, © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018, provided under COPERNICUS by the European Union and ESA. 배경 지도: <a href="https://openfreemap.org">OpenFreeMap</a>. 계산일 ${META.made}.`;
+$('foot').innerHTML = `서울과 남양주시 별내동 건물 ${S.n.toLocaleString()}동 중 높이나 층수를 아는 ${S.calc.toLocaleString()}동을 계산했습니다. 건물·주소 © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>(ODbL), 국토교통부 GIS건물통합정보(2026-12-09, 공공누리 제1유형), 행정안전부 도로명주소 건물DB(2026-11). 별내동은 국토교통부 자료 없이 OpenStreetMap 건물만 썼습니다. 일부 동의 높이와 지면 보정: 서울특별시 S-Map에서 측정. 지형: Copernicus GLO-30, © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018, provided under COPERNICUS by the European Union and ESA. 배경 지도: <a href="https://openfreemap.org">OpenFreeMap</a>. 계산일 ${META.made}.`;
 legend(); initMap().then(fromHash);
