@@ -96,3 +96,7 @@ body:not(.open) #src{position:absolute;right:10px;bottom:44px;z-index:4;max-widt
 .acts{display:flex;gap:8px;flex:none}.v2 .top>.acts{background:none;padding:0;box-shadow:none}.acts button{box-shadow:0 2px 12px #0003}
 #share{border:0;background:var(--sun);color:#fff;font-weight:600;border-radius:9px;padding:7px 14px;white-space:nowrap}
 @media(max-width:900px){.acts{flex-direction:column;align-items:flex-end}}
+
+#shDlg{border:0;border-radius:16px;padding:16px;width:min(420px,calc(100vw - 32px));color:var(--ink);box-shadow:0 12px 48px #0005}#shDlg::backdrop{background:#0007}
+#shDlg img{display:block;width:100%;height:auto;border-radius:10px}#shText{margin:12px 2px;font-weight:600}#shNote{font-size:14px;color:var(--sub);margin:8px 2px}#shNote:empty{display:none}
+#shDlg button{display:block;width:100%;border:0;border-radius:10px;padding:12px;font-weight:600;margin-top:8px;background:#f3efe9;color:var(--ink)}#shDlg #shKakao{background:#fee500;color:#191600}#shKakao:disabled{opacity:.55}#shDlg #shClose{background:none;color:var(--sub);padding:8px}

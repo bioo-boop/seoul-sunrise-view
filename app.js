@@ -354,18 +354,54 @@ async function fromHash() {
   const t = await tile(m[1], m[2]), b = t?.b.find(b => b.id == m[3]); if (!b) return;
   await choose(b, true); if (m[4] && picked === b && cur && $('floor').querySelector(`[value="${+m[4]}"]`)) { $('floor').value = +m[4]; await $('floor').onchange({ target: $('floor') }) }
 }
-/* 공유: 휴대폰은 공유 창(카카오톡 등), PC나 공유 창이 없는 앱 안 브라우저는 복사 */
+/* 공유 */
 function shareText() { const o = cur, w = `${title(o.b)} ${o.floor ? o.floor + '층' : '옥상'}`; return (o.first ? `${w}에서는 새해 첫 해가 ${rm(o.first)}쯤부터 보여요 🌅` : `${w}에서는 새해 첫 해가 09:30까지 건물이나 산에 가려요 😢`) + '\n너희 집은 몇 시부터 보여?' }
 async function copy(s) {
   try { await navigator.clipboard.writeText(s); return true } catch { }
   const e = document.createElement('textarea'); e.value = s; e.style.cssText = 'position:fixed;top:0;opacity:0'; document.body.append(e); e.select(); let ok = false; try { ok = document.execCommand('copy') } catch { } e.remove(); return ok;
 }
-let shT; if ($('share')) $('share').onclick = async () => {
-  if (!cur) return; const text = shareText(), url = location.origin + location.pathname + hashOf(), b = $('share');
-  if (navigator.share && matchMedia('(pointer:coarse)').matches) { try { await navigator.share({ text, url }); return tally('share') } catch (e) { if (e.name === 'AbortError') return } }
-  if (!await copy(`${text}\n${url}`)) return prompt('아래 주소를 복사해 보내 주세요', url);
-  tally('share'); b.textContent = '복사됨 · 카톡에 붙여넣기'; clearTimeout(shT); shT = setTimeout(() => b.textContent = '공유하기', 4000);
-};
+/* 해가 처음 보이는 순간의 화면을 2:1 사진으로 만든다. 건물 이름은 사진에 넣지 않는다 */
+function shot() {
+  const o = cur, W = 1000, H = 500, t = o.first ? Math.min(END, o.first + .5) : END, [az, el] = sunAt(t, o.lat, o.lon), e = Math.max(5.5, el - 1), v = { a0: az - 18, a1: az + 14, e0: e - 8, e1: e + 8 };
+  const c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d'); const p = paint(g, scene(o, v, W, H), o, v, t, document.createElement('canvas'));
+  const s = g.createLinearGradient(0, 0, W * .62, 0); s.addColorStop(0, 'rgba(20,16,24,.72)'); s.addColorStop(1, 'rgba(20,16,24,0)'); g.fillStyle = s; g.fillRect(0, 0, W, H);
+  const f = (w, z) => g.font = `${w} ${z}px Pretendard,"Apple SD Gothic Neo","Malgun Gothic",sans-serif`; g.fillStyle = '#fff'; g.textBaseline = 'alphabetic';
+  f(500, 30); g.fillText('2027년 1월 1일 새해 첫 해', 44, 190); f(800, 96); g.fillText(o.first ? rm(o.first) : '09:30까지', 40, 290); f(600, 38); g.fillText(o.first ? '쯤부터 보여요' : '건물이나 산에 가려요', 44, 346);
+  if (!o.first) { const x = p.X * W, y = p.Y * H; g.strokeStyle = '#ffc46b'; g.lineWidth = 3; g.setLineDash([8, 6]); g.beginPath(); g.arc(x, y, 24, 0, 7); g.stroke(); f(500, 22); g.textAlign = 'center'; g.fillText('해는 이 뒤에', x, y + 58); g.textAlign = 'start' }
+  f(400, 21); g.fillStyle = 'rgba(255,255,255,.85)'; g.fillText('3D 계산 화면 · 실제 사진 아님', 44, 462); return c;
+}
+/* 카카오톡 공유. 아래 키는 웹에 공개해 쓰는 JavaScript 키로, 카카오에 등록한 이 사이트 주소에서만 작동한다 */
+const KKEY = 'c544b70daa58a85e9d350637528e9ffc'; let kakaoP = null;
+const kakao = () => kakaoP ||= new Promise((ok, no) => {
+  const s = document.createElement('script'); s.src = 'https://t1.kakaocdn.net/kakao_js_sdk/2.8.5/kakao.min.js'; s.integrity = 'sha384-v6JKY3z4FUkWq21oZDHZe74YvuPk/WUrVLrDHTBojHXClOSa3iXy7sCXPY1jkFbj'; s.crossOrigin = 'anonymous';
+  s.onload = () => { try { if (!Kakao.isInitialized()) Kakao.init(KKEY); ok(Kakao) } catch (e) { no(e) } }; s.onerror = () => no(Error('카카오 공유 도구를 받지 못함')); document.head.append(s);
+}).catch(e => { kakaoP = null; throw e });
+const HOME = 'https://bioo-boop.github.io/seoul-sunrise-view/', within = (p, ms) => Promise.race([p, new Promise((_, no) => setTimeout(() => no(Error('시간 초과')), ms))]);
+let shId = 0, card = null;
+if ($('share')) {
+  const dlg = $('shDlg'), kb = $('shKakao'), other = $('shOther'), note = $('shNote'), touch = () => navigator.share && matchMedia('(pointer:coarse)').matches;
+  $('share').onclick = async () => {
+    if (!cur) return; stop(); const id = ++shId, o = cur, where = `${title(o.b)} ${o.floor ? o.floor + '층' : '옥상'}`, key = hashOf().slice(1), c = shot(); card = null;
+    $('shImg').src = c.toDataURL('image/jpeg', .9); $('shImg').alt = $('shText').textContent = shareText().split('\n')[0]; other.textContent = touch() ? '다른 앱으로 보내기' : '문구와 링크 복사'; note.textContent = ''; kb.disabled = true; kb.textContent = '사진 준비 중'; dlg.showModal();
+    /* 누르는 즉시 카카오톡이 열려야 브라우저가 막지 않으므로 사진은 창을 열 때 미리 올린다 */
+    let img = HOME + 'docs/share.jpg', K;
+    try {
+      K = await within(kakao(), 10000);
+      try { const bl = await new Promise(r => c.toBlob(r, 'image/jpeg', .9)), r = await within(K.Share.uploadImage({ file: [new File([bl], 'view.jpg', { type: 'image/jpeg' })] }), 10000); img = r.infos.original.url.replace(/^http:/, 'https:') } catch (e) { console.warn(e); if (id === shId) note.textContent = '뷰 사진을 올리지 못해 기본 사진으로 보냅니다.' }
+    } catch (e) { console.warn(e); if (id === shId) { kb.textContent = '카카오톡을 열 수 없음'; note.textContent = '아래 버튼으로 보내 주세요.' } return }
+    if (id !== shId) return; const link = u => ({ mobileWebUrl: u, webUrl: u }), url = HOME + '?b=' + key;
+    card = { objectType: 'feed', content: { title: o.first ? `${where}, ${rm(o.first)}쯤부터 해가 보여요` : `${where}, 09:30까지 해가 가려요`, description: '너희 집은 몇 시부터 보여? (건물 자료로 계산한 추정치)', imageUrl: img, imageWidth: 1000, imageHeight: 500, link: link(url) }, buttons: [{ title: '이 뷰 보기', link: link(url) }, { title: '우리 집 찾기', link: link(HOME) }] };
+    kb.disabled = false; kb.textContent = '카카오톡으로 보내기';
+  };
+  kb.onclick = () => { if (!card) return; try { Kakao.Share.sendDefault(card); tally('share') } catch (e) { console.error(e); note.textContent = '카카오톡을 열지 못했습니다. 아래 버튼으로 보내 주세요.' } };
+  other.onclick = async () => {
+    const text = shareText(), url = location.origin + location.pathname + hashOf();
+    if (touch()) { try { await navigator.share({ text, url }); return tally('share') } catch (e) { if (e.name === 'AbortError') return } }
+    if (!await copy(`${text}\n${url}`)) return prompt('아래 주소를 복사해 보내 주세요', url);
+    tally('share'); note.textContent = '복사했습니다. 대화창에 붙여넣으세요.';
+  };
+  $('shClose').onclick = () => dlg.close(); dlg.onclick = e => { if (e.target === dlg) dlg.close() }; dlg.onclose = () => { shId++; card = null };
+}
 /* 이용 횟수: 숫자만 1 올린다. 고른 건물이나 주소는 보내지 않는다. 주소 뒤에 ?me 를 붙여 열면 그 브라우저는 세지 않는다 */
 function tally(k) {
   try { if (/[?&]me\b/.test(location.search)) localStorage.nocount = 1; if (location.hostname !== 'bioo-boop.github.io' || localStorage.nocount) return } catch { return }
@@ -373,7 +409,8 @@ function tally(k) {
 }
 const today = () => new Date(Date.now() + 324e5).toISOString().slice(0, 10);       // 한국 날짜
 tally('visit');
+{ const b = new URLSearchParams(location.search).get('b'); if (b && /^[\d_-]+$/.test(b)) history.replaceState(null, '', location.pathname + '#' + b) }      // 카카오톡 카드의 링크(?b=)를 평소 주소로 바꾼다
 addEventListener('hashchange', fromHash);
 const S = META.stat;
-$('foot').innerHTML = `서울, 남양주시 별내동, 용인시 포곡읍 건물 ${S.n.toLocaleString()}동 중 높이나 층수를 아는 ${S.calc.toLocaleString()}동을 계산했습니다. 건물·주소 © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>(ODbL), 국토교통부 GIS건물통합정보(서울 2026-12-09, 경기 2026-11-09, 공공누리 제1유형), 행정안전부 도로명주소 건물DB(2026-11). 포곡읍 경계: 통계청 SGIS, vuski/admdongkor(CC BY 4.0). 일부 동의 높이와 지면 보정: 서울특별시 S-Map에서 측정. 지형: Copernicus GLO-30, © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018, provided under COPERNICUS by the European Union and ESA. 날씨 예보: <a href="https://open-meteo.com/">Open-Meteo</a>(CC BY 4.0). 배경 지도: <a href="https://openfreemap.org">OpenFreeMap</a>. 방문, 건물 보기, 공유 횟수를 <a href="https://jasoncameron.dev/abacus/">Abacus</a>로 셉니다. 고른 건물이나 주소는 보내지 않습니다. 계산일 ${META.made}.`;
+$('foot').innerHTML = `서울, 남양주시 별내동, 용인시 포곡읍 건물 ${S.n.toLocaleString()}동 중 높이나 층수를 아는 ${S.calc.toLocaleString()}동을 계산했습니다. 건물·주소 © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>(ODbL), 국토교통부 GIS건물통합정보(서울 2026-12-09, 경기 2026-11-09, 공공누리 제1유형), 행정안전부 도로명주소 건물DB(2026-11). 포곡읍 경계: 통계청 SGIS, vuski/admdongkor(CC BY 4.0). 일부 동의 높이와 지면 보정: 서울특별시 S-Map에서 측정. 지형: Copernicus GLO-30, © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018, provided under COPERNICUS by the European Union and ESA. 날씨 예보: <a href="https://open-meteo.com/">Open-Meteo</a>(CC BY 4.0). 배경 지도: <a href="https://openfreemap.org">OpenFreeMap</a>. 방문, 건물 보기, 공유 횟수를 <a href="https://jasoncameron.dev/abacus/">Abacus</a>로 셉니다. 고른 건물이나 주소는 보내지 않습니다. 공유하기를 누르면 뷰 사진이 카카오 서버에 올라가고 최대 100일 뒤 지워집니다. 계산일 ${META.made}.`;
 legend(); initMap().then(() => { let on; try { on = localStorage.wx === '1' } catch { } if (on && $('wxOn')) wxSet(true); fromHash() });
