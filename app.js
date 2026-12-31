@@ -296,14 +296,14 @@ async function choose(b, fly) {
   if (b.q === 2) { $('body').hidden = true; $('addr').textContent = address(b) + ' — 높이와 층수 정보가 없어 계산하지 않았습니다.'; return }
   $('body').hidden = false; $('head').textContent = '주변 건물과 산을 계산하는 중입니다'; $('lead').textContent = '';
   try { const o = await (pre || analyze(b)); if (id !== busy) return; cur = o } catch (e) { console.error(e); if (id === busy) $('head').textContent = '자료를 불러오지 못했습니다. 새로고침해 주세요.'; return }
-  segs.clear(); T = T0; $('detail').classList.remove('busy'); fill(); setView(view); mark();
+  segs.clear(); T = T0; $('detail').classList.remove('busy'); fill(); setView(view); mark(); hit('view'); hit('view-' + today());
 }
 /* 층 고르기: 보던 방향은 그대로 두고 높이만 바꿔 다시 계산 */
 setTimeout(() => $('hint').classList.add('off'), 15000);
 function floorList(b) { const f = floors(b); $('floor').innerHTML = `<option value="0">옥상</option>` + Array.from({ length: f.n }, (_, i) => `<option value="${f.n - i}">${f.n - i}층</option>`).join('') }
 $('floor').onchange = async e => {
   const b = picked, id = ++busy, n = +e.target.value; if (!b) return; stop(); $('now').textContent = `${n ? n + '층' : '옥상'}에서 보이는 모습을 계산하는 중입니다`; await new Promise(ok => setTimeout(ok, 30));
-  try { const o = await analyze(b, n); if (id !== busy) return; const far = cam.free; cur = o; segs.clear(); T = T0; fill(); draw(true); if (far) look(cam.az, cam.el) } catch (x) { console.error(x); if (id === busy) $('now').textContent = '계산하지 못했습니다. 다시 골라 주세요.' }
+  try { const o = await analyze(b, n); if (id !== busy) return; const far = cam.free; cur = o; history.replaceState(null, '', hashOf()); segs.clear(); T = T0; fill(); draw(true); if (far) look(cam.az, cam.el) } catch (x) { console.error(x); if (id === busy) $('now').textContent = '계산하지 못했습니다. 다시 골라 주세요.' }
 };
 const nm = o => o.w && o.w === cur?.b ? '이 건물' : o.w ? (title(o.w).length > 1 && title(o.w) !== '이름 없는 건물' ? title(o.w) : '이름 없는 건물') + (o.roof ? ' 옥탑' : '') : '산 능선';
 function fill() {
@@ -348,8 +348,32 @@ pano.onkeydown = e => { const d = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], Arro
 $('play').onclick = () => { if (raf) return stop(); if (T >= END - .5) T = T0; $('play').textContent = '멈춤'; let p = performance.now(); const f = n => { T = Math.min(END, T + (n - p) / 1000 * 6); p = n; draw(); if (T < END) raf = requestAnimationFrame(f); else stop() }; raf = requestAnimationFrame(f) };
 $('t').oninput = e => { stop(); T = +e.target.value; draw() }; $('v0').onclick = () => setView(0); $('v1').onclick = () => setView(1); $('close').onclick = closeDetail; document.querySelector('.logo').onclick = e => { e.preventDefault(); closeDetail(); clearGroup(); map?.flyTo({ center: [126.985, 37.555], zoom: 10.6 }) };
 let rs; addEventListener('resize', () => { map?.resize(); clearTimeout(rs); rs = setTimeout(() => draw(true), 150) });
-async function fromHash() { const m = location.hash.match(/^#(\d+)_(\d+)_(-?\d+)$/); if (!m || picked?.key === location.hash.slice(1)) return; const t = await tile(m[1], m[2]), b = t?.b.find(b => b.id == m[3]); if (b) choose(b, true) }
+const hashOf = () => '#' + picked.key + (cur?.floor ? '_' + cur.floor : '');       // 층까지 담은 주소
+async function fromHash() {
+  const m = location.hash.match(/^#(\d+)_(\d+)_(-?\d+)(?:_(\d+))?$/); if (!m || picked && hashOf() === location.hash) return;
+  const t = await tile(m[1], m[2]), b = t?.b.find(b => b.id == m[3]); if (!b) return;
+  await choose(b, true); if (m[4] && picked === b && cur && $('floor').querySelector(`[value="${+m[4]}"]`)) { $('floor').value = +m[4]; await $('floor').onchange({ target: $('floor') }) }
+}
+/* 공유: 휴대폰은 공유 창(카카오톡 등), PC나 공유 창이 없는 앱 안 브라우저는 복사 */
+function shareText() { const o = cur, w = `${title(o.b)} ${o.floor ? o.floor + '층' : '옥상'}`; return (o.first ? `${w}에서는 새해 첫 해가 ${rm(o.first)}쯤부터 보여요 🌅` : `${w}에서는 새해 첫 해가 09:30까지 건물이나 산에 가려요 😢`) + '\n너희 집은 몇 시부터 보여?' }
+async function copy(s) {
+  try { await navigator.clipboard.writeText(s); return true } catch { }
+  const e = document.createElement('textarea'); e.value = s; e.style.cssText = 'position:fixed;top:0;opacity:0'; document.body.append(e); e.select(); let ok = false; try { ok = document.execCommand('copy') } catch { } e.remove(); return ok;
+}
+let shT; if ($('share')) $('share').onclick = async () => {
+  if (!cur) return; const text = shareText(), url = location.origin + location.pathname + hashOf(), b = $('share');
+  if (navigator.share && matchMedia('(pointer:coarse)').matches) { try { await navigator.share({ text, url }); return hit('share') } catch (e) { if (e.name === 'AbortError') return } }
+  if (!await copy(`${text}\n${url}`)) return prompt('아래 주소를 복사해 보내 주세요', url);
+  hit('share'); b.textContent = '복사됨 · 카톡에 붙여넣기'; clearTimeout(shT); shT = setTimeout(() => b.textContent = '공유하기', 4000);
+};
+/* 이용 횟수: 숫자만 1 올린다. 고른 건물이나 주소는 보내지 않는다. 주소 뒤에 ?me 를 붙여 열면 그 브라우저는 세지 않는다 */
+function hit(k) {
+  try { if (/[?&]me\b/.test(location.search)) localStorage.nocount = 1; if (location.hostname !== 'bioo-boop.github.io' || localStorage.nocount) return } catch { return }
+  fetch('https://abacus.jasoncameron.dev/hit/seoul-sunrise-view-bioo/' + k, { referrerPolicy: 'no-referrer', credentials: 'omit', keepalive: true }).catch(() => { });
+}
+const today = () => new Date(Date.now() + 324e5).toISOString().slice(0, 10);       // 한국 날짜
+hit('visit');
 addEventListener('hashchange', fromHash);
 const S = META.stat;
-$('foot').innerHTML = `서울, 남양주시 별내동, 용인시 포곡읍 건물 ${S.n.toLocaleString()}동 중 높이나 층수를 아는 ${S.calc.toLocaleString()}동을 계산했습니다. 건물·주소 © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>(ODbL), 국토교통부 GIS건물통합정보(서울 2026-12-09, 경기 2026-11-09, 공공누리 제1유형), 행정안전부 도로명주소 건물DB(2026-11). 포곡읍 경계: 통계청 SGIS, vuski/admdongkor(CC BY 4.0). 일부 동의 높이와 지면 보정: 서울특별시 S-Map에서 측정. 지형: Copernicus GLO-30, © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018, provided under COPERNICUS by the European Union and ESA. 날씨 예보: <a href="https://open-meteo.com/">Open-Meteo</a>(CC BY 4.0). 배경 지도: <a href="https://openfreemap.org">OpenFreeMap</a>. 계산일 ${META.made}.`;
+$('foot').innerHTML = `서울, 남양주시 별내동, 용인시 포곡읍 건물 ${S.n.toLocaleString()}동 중 높이나 층수를 아는 ${S.calc.toLocaleString()}동을 계산했습니다. 건물·주소 © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>(ODbL), 국토교통부 GIS건물통합정보(서울 2026-12-09, 경기 2026-11-09, 공공누리 제1유형), 행정안전부 도로명주소 건물DB(2026-11). 포곡읍 경계: 통계청 SGIS, vuski/admdongkor(CC BY 4.0). 일부 동의 높이와 지면 보정: 서울특별시 S-Map에서 측정. 지형: Copernicus GLO-30, © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018, provided under COPERNICUS by the European Union and ESA. 날씨 예보: <a href="https://open-meteo.com/">Open-Meteo</a>(CC BY 4.0). 배경 지도: <a href="https://openfreemap.org">OpenFreeMap</a>. 방문, 건물 보기, 공유 횟수를 <a href="https://jasoncameron.dev/abacus/">Abacus</a>로 셉니다. 고른 건물이나 주소는 보내지 않습니다. 계산일 ${META.made}.`;
 legend(); initMap().then(() => { let on; try { on = localStorage.wx === '1' } catch { } if (on && $('wxOn')) wxSet(true); fromHash() });
