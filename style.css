@@ -83,10 +83,12 @@ body:not(.open) #src{position:absolute;right:10px;bottom:44px;z-index:4;max-widt
 #tip{position:absolute;left:0;top:0;z-index:3;pointer-events:none;background:#26221ef2;color:#fff;border-radius:9px;padding:6px 12px;font-size:14px;line-height:1.4;max-width:280px}#tip b,#tip small{display:block}#tip small{color:#e5dfd7}
 /* 날씨 반영 스위치 */
 #wx{position:absolute;left:16px;top:88px;z-index:2;background:#fff;border-radius:12px;box-shadow:0 2px 14px #0002;padding:4px 14px;max-width:min(330px,calc(100% - 90px))}
-#wxOn{display:flex;align-items:center;gap:10px;border:0;background:none;padding:0;height:40px;font-size:15px;font-weight:600}
-#wxOn i{width:38px;height:22px;border-radius:11px;background:#8d8a87;position:relative;transition:background .15s}#wxOn i:after{content:"";position:absolute;left:3px;top:3px;width:16px;height:16px;border-radius:50%;background:#fff;transition:transform .15s}
-#wxOn[aria-checked=true] i{background:var(--sun)}#wxOn[aria-checked=true] i:after{transform:translateX(16px)}
+.sw{display:flex;align-items:center;gap:10px;border:0;background:none;padding:0;height:40px;font-size:15px;font-weight:600}
+.sw i{width:38px;height:22px;border-radius:11px;background:#8d8a87;position:relative;transition:background .15s}.sw i:after{content:"";position:absolute;left:3px;top:3px;width:16px;height:16px;border-radius:50%;background:#fff;transition:transform .15s}
+.sw[aria-checked=true] i{background:var(--sun)}.sw[aria-checked=true] i:after{transform:translateX(16px)}
 #wxText{font-size:14px;padding-bottom:8px}#wxText small{display:block;color:var(--sub)}
 .wxm{pointer-events:none;background:#fffffff2;border-radius:9px;padding:2px 9px;font-size:13px;line-height:1.35;text-align:center;box-shadow:0 1px 6px #0003}.wxm b{display:block}
 .near .wxm,.v2.open .wxm,.v2.fly .wxm,.v2.open #wx,.v2.fly #wx{display:none}
 @media(max-width:900px){#wx{left:10px;top:112px}}
+#wxOn2{min-width:172px;font-size:14px;gap:8px;white-space:nowrap}.v2 .time{grid-template-columns:auto auto 1fr auto}
+@media(max-width:900px){.v2 .time{grid-template-columns:auto 1fr auto}.v2 .track{order:1}}

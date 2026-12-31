@@ -216,8 +216,13 @@ async function wxLoad() {
   const r = await fetch('https://api.open-meteo.com/v1/forecast?' + new URLSearchParams({ latitude: WP.map(p => p[1]).join(), longitude: WP.map(p => p[2]).join(), hourly: keys.join(), start_date: '2027-01-01', end_date: '2027-01-01', timezone: 'Asia/Seoul' }), { signal: AbortSignal.timeout(10000), referrerPolicy: 'no-referrer' }); if (!r.ok) throw new Error('예보 ' + r.status);
   const d = (await r.json()).map(x => x.hourly); if (d.length !== WP.length || d.some(h => keys.some(k => [7, 8, 9, 10].some(i => typeof h[k]?.[i] !== 'number')))) throw new Error('예보 값 없음'); wx.d = d; wx.at = Date.now();
 }
+/* 해돋이 화면의 버튼에는 지금 보는 시각의 예보를 함께 적는다. 맑으면 켜도 그림이 그대로라서 */
+function wxBtn(s) {
+  for (const b of [$('wxOn'), $('wxOn2')]) b?.setAttribute('aria-checked', wx.on); const b = $('wxOn2'); if (!b) return;
+  const w = cur && wxAt(T, cur.lat, cur.lon), t = s || (w ? `${w.sky} · 구름 ${Math.round(w.cloud)}%` : '날씨 반영'), e = b.lastChild; if (e.textContent !== t) e.textContent = t; b.setAttribute('aria-label', '날씨 반영' + (w ? ', ' + t : ''));
+}
 function wxShow() {
-  $('wxOn').setAttribute('aria-checked', wx.on); wx.marks.forEach(m => m.remove()); wx.marks = []; const t = $('wxText'); t.hidden = !wx.on;
+  wxBtn(); wx.marks.forEach(m => m.remove()); wx.marks = []; const t = $('wxText'); t.hidden = !wx.on;
   if (wx.on && wx.d) {
     const L = WP.map(p => wxAt(480, p[1], p[2])), a = L[1], d = new Date(wx.at);
     t.innerHTML = `1월 1일 아침 8시 서울 도심<br><b>${a.sky}</b> · 구름 ${Math.round(a.cloud)}% · ${Math.round(a.temp)}°C<small>예보라서 바뀔 수 있습니다. ${hm(d.getHours() * 60 + d.getMinutes())}에 받음 · <a href="https://open-meteo.com/">Open-Meteo</a></small>`;
@@ -227,10 +232,10 @@ function wxShow() {
 }
 async function wxSet(on) {
   const id = ++wx.id; wx.on = on; try { localStorage.wx = on ? 1 : 0 } catch { } if (!on) return wxShow();
-  say(''); $('wxOn').setAttribute('aria-checked', true); $('wxText').hidden = false; if (!wx.d) $('wxText').textContent = '예보를 받는 중입니다';
-  try { await wxLoad(); if (id === wx.id) wxShow() } catch (e) { console.warn(e); if (id !== wx.id) return; wx.on = false; wxShow(); say('날씨 예보를 받지 못해 날씨 반영을 껐습니다. 잠시 뒤 다시 켜 주세요.') }
+  say(''); wxBtn('예보 받는 중'); $('wxText').hidden = false; if (!wx.d) $('wxText').textContent = '예보를 받는 중입니다';
+  try { await wxLoad(); if (id === wx.id) wxShow() } catch (e) { console.warn(e); if (id !== wx.id) return; wx.on = false; wxShow(); wxBtn('예보를 못 받음'); say('날씨 예보를 받지 못해 날씨 반영을 껐습니다. 잠시 뒤 다시 켜 주세요.') }
 }
-if ($('wxOn')) $('wxOn').onclick = () => wxSet(!wx.on);
+for (const b of [$('wxOn'), $('wxOn2')]) if (b) b.onclick = () => wxSet(!wx.on);
 
 /* ---------- 상세 ---------- */
 let cur = null, view = 0, T = 480, raf = 0, busy = 0; const tmp = document.createElement('canvas');
@@ -291,14 +296,14 @@ async function choose(b, fly) {
   if (b.q === 2) { $('body').hidden = true; $('addr').textContent = address(b) + ' — 높이와 층수 정보가 없어 계산하지 않았습니다.'; return }
   $('body').hidden = false; $('head').textContent = '주변 건물과 산을 계산하는 중입니다'; $('lead').textContent = '';
   try { const o = await (pre || analyze(b)); if (id !== busy) return; cur = o } catch (e) { console.error(e); if (id === busy) $('head').textContent = '자료를 불러오지 못했습니다. 새로고침해 주세요.'; return }
-  segs.clear(); T = cur.first ? Math.min(END, cur.first + 1.5) : END; $('detail').classList.remove('busy'); fill(); setView(view); mark();
+  segs.clear(); T = T0; $('detail').classList.remove('busy'); fill(); setView(view); mark();
 }
 /* 층 고르기: 보던 방향은 그대로 두고 높이만 바꿔 다시 계산 */
 setTimeout(() => $('hint').classList.add('off'), 15000);
 function floorList(b) { const f = floors(b); $('floor').innerHTML = `<option value="0">옥상</option>` + Array.from({ length: f.n }, (_, i) => `<option value="${f.n - i}">${f.n - i}층</option>`).join('') }
 $('floor').onchange = async e => {
   const b = picked, id = ++busy, n = +e.target.value; if (!b) return; stop(); $('now').textContent = `${n ? n + '층' : '옥상'}에서 보이는 모습을 계산하는 중입니다`; await new Promise(ok => setTimeout(ok, 30));
-  try { const o = await analyze(b, n); if (id !== busy) return; const far = cam.free; cur = o; segs.clear(); T = o.first ? Math.min(END, o.first + 1.5) : END; fill(); draw(true); if (far) look(cam.az, cam.el) } catch (x) { console.error(x); if (id === busy) $('now').textContent = '계산하지 못했습니다. 다시 골라 주세요.' }
+  try { const o = await analyze(b, n); if (id !== busy) return; const far = cam.free; cur = o; segs.clear(); T = T0; fill(); draw(true); if (far) look(cam.az, cam.el) } catch (x) { console.error(x); if (id === busy) $('now').textContent = '계산하지 못했습니다. 다시 골라 주세요.' }
 };
 const nm = o => o.w && o.w === cur?.b ? '이 건물' : o.w ? (title(o.w).length > 1 && title(o.w) !== '이름 없는 건물' ? title(o.w) : '이름 없는 건물') + (o.roof ? ' 옥탑' : '') : '산 능선';
 function fill() {
@@ -326,6 +331,7 @@ function draw(all) {
   r.style.display = hid && p.Y > 0 && p.Y < 1 && p.X > 0 && p.X < 1 ? 'block' : 'none'; r.style.left = p.X * 100 + '%'; r.style.top = p.Y * 100 + '%'; r.style.width = Math.max(1.6, p.R * 200) + '%'; r.style.aspectRatio = 1;
   $('clock').textContent = hm(T); $('t').value = T; $('t').setAttribute('aria-valuetext', hm(T)); const b = o.obs.findLast(x => T >= x.a - .3 && T <= x.b + .3);
   $('now').textContent = p.el + SD < 0 ? '해가 아직 지평선 아래에 있습니다.' : f > .99 ? '해가 온전히 보입니다.' : f >= .01 ? `해의 약 ${Math.max(1, Math.round(f * 10)) * 10}%가 보입니다.` : `해가 ${b ? nm(b) : '앞 건물'}에 가려 보이지 않습니다.`;
+  if (w) wxBtn();
   if (w && f >= .01 && w.k >= .3) $('now').textContent = `앞 건물과 산에는 ${f > .99 ? '가리지 않지만' : '일부만 가리지만'} 예보상 구름이 ${Math.round(w.cloud)}%라 해가 ${w.k >= .7 ? '보이지 않을' : '구름에 가릴'} 수 있습니다.`;
 }
 /* 끌어서 둘러보기 */

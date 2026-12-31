@@ -20,7 +20,7 @@
 <main>
   <section id="mapbox" aria-label="서울 지도">
     <div id="map"></div>
-    <div id="wx"><button id="wxOn" type="button" role="switch" aria-checked="false"><i></i>날씨 반영</button><p id="wxText" role="status" hidden></p></div>
+    <div id="wx"><button id="wxOn" class="sw" type="button" role="switch" aria-checked="false"><i></i>날씨 반영</button><p id="wxText" role="status" hidden></p></div>
     <div id="legend"></div>
     <div id="msg" role="status" hidden></div>
   </section>
@@ -35,7 +35,7 @@
         <div class="badge">3D 계산 화면 · 실제 사진 아님</div>
         <div class="seg"><button id="v0" aria-pressed="true">해 쪽</button><button id="v1" aria-pressed="false">동쪽 전체</button></div>
       </div>
-      <div class="time"><button id="play">재생</button><output id="clock"></output><div class="track"><div class="bar" id="bar"></div><input id="t" type="range" min="460" max="570" step="0.5" aria-label="시각"></div></div>
+      <div class="time"><button id="play">재생</button><output id="clock"></output><div class="track"><div class="bar" id="bar"></div><input id="t" type="range" min="460" max="570" step="0.5" aria-label="시각"></div><button id="wxOn2" class="sw" type="button" role="switch" aria-checked="false"><i></i><span>날씨 반영</span></button></div>
       <p id="now"></p>
       <div class="answer"><h3 id="head"></h3><p class="sub" id="lead"></p></div>
       <div class="cols">
