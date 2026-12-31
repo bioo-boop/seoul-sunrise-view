@@ -296,7 +296,7 @@ async function choose(b, fly) {
   if (b.q === 2) { $('body').hidden = true; $('addr').textContent = address(b) + ' — 높이와 층수 정보가 없어 계산하지 않았습니다.'; return }
   $('body').hidden = false; $('head').textContent = '주변 건물과 산을 계산하는 중입니다'; $('lead').textContent = '';
   try { const o = await (pre || analyze(b)); if (id !== busy) return; cur = o } catch (e) { console.error(e); if (id === busy) $('head').textContent = '자료를 불러오지 못했습니다. 새로고침해 주세요.'; return }
-  segs.clear(); T = T0; $('detail').classList.remove('busy'); fill(); setView(view); mark(); hit('view'); hit('view-' + today());
+  segs.clear(); T = T0; $('detail').classList.remove('busy'); fill(); setView(view); mark(); tally('view'); tally('view-' + today());
 }
 /* 층 고르기: 보던 방향은 그대로 두고 높이만 바꿔 다시 계산 */
 setTimeout(() => $('hint').classList.add('off'), 15000);
@@ -362,17 +362,17 @@ async function copy(s) {
 }
 let shT; if ($('share')) $('share').onclick = async () => {
   if (!cur) return; const text = shareText(), url = location.origin + location.pathname + hashOf(), b = $('share');
-  if (navigator.share && matchMedia('(pointer:coarse)').matches) { try { await navigator.share({ text, url }); return hit('share') } catch (e) { if (e.name === 'AbortError') return } }
+  if (navigator.share && matchMedia('(pointer:coarse)').matches) { try { await navigator.share({ text, url }); return tally('share') } catch (e) { if (e.name === 'AbortError') return } }
   if (!await copy(`${text}\n${url}`)) return prompt('아래 주소를 복사해 보내 주세요', url);
-  hit('share'); b.textContent = '복사됨 · 카톡에 붙여넣기'; clearTimeout(shT); shT = setTimeout(() => b.textContent = '공유하기', 4000);
+  tally('share'); b.textContent = '복사됨 · 카톡에 붙여넣기'; clearTimeout(shT); shT = setTimeout(() => b.textContent = '공유하기', 4000);
 };
 /* 이용 횟수: 숫자만 1 올린다. 고른 건물이나 주소는 보내지 않는다. 주소 뒤에 ?me 를 붙여 열면 그 브라우저는 세지 않는다 */
-function hit(k) {
+function tally(k) {
   try { if (/[?&]me\b/.test(location.search)) localStorage.nocount = 1; if (location.hostname !== 'bioo-boop.github.io' || localStorage.nocount) return } catch { return }
   fetch('https://abacus.jasoncameron.dev/hit/seoul-sunrise-view-bioo/' + k, { referrerPolicy: 'no-referrer', credentials: 'omit', keepalive: true }).catch(() => { });
 }
 const today = () => new Date(Date.now() + 324e5).toISOString().slice(0, 10);       // 한국 날짜
-hit('visit');
+tally('visit');
 addEventListener('hashchange', fromHash);
 const S = META.stat;
 $('foot').innerHTML = `서울, 남양주시 별내동, 용인시 포곡읍 건물 ${S.n.toLocaleString()}동 중 높이나 층수를 아는 ${S.calc.toLocaleString()}동을 계산했습니다. 건물·주소 © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>(ODbL), 국토교통부 GIS건물통합정보(서울 2026-12-09, 경기 2026-11-09, 공공누리 제1유형), 행정안전부 도로명주소 건물DB(2026-11). 포곡읍 경계: 통계청 SGIS, vuski/admdongkor(CC BY 4.0). 일부 동의 높이와 지면 보정: 서울특별시 S-Map에서 측정. 지형: Copernicus GLO-30, © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018, provided under COPERNICUS by the European Union and ESA. 날씨 예보: <a href="https://open-meteo.com/">Open-Meteo</a>(CC BY 4.0). 배경 지도: <a href="https://openfreemap.org">OpenFreeMap</a>. 방문, 건물 보기, 공유 횟수를 <a href="https://jasoncameron.dev/abacus/">Abacus</a>로 셉니다. 고른 건물이나 주소는 보내지 않습니다. 계산일 ${META.made}.`;
